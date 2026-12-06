@@ -1,0 +1,29 @@
+const $ = id => document.getElementById(id);
+let token = localStorage.getItem('socialToken') || '';
+let currentUser = null;
+let mode = 'login';
+const api = async (url, options={}) => {
+  const headers = { 'Content-Type':'application/json', ...(options.headers||{}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(url,{...options,headers});
+  const data = await res.json().catch(()=>({}));
+  if (!res.ok) throw new Error(data.message || 'Request failed');
+  return data;
+};
+function setMode(next){mode=next; $('authTitle').textContent=mode==='login'?'Welcome back':'Create your account';$('authSubmit').textContent=mode==='login'?'Login':'Register';$('usernameLabel').classList.toggle('hidden',mode==='login');$('username').required=mode==='register';$('switchAuth').textContent=mode==='login'?'Create an account':'Login instead';$('authMessage').textContent='';}
+$('showLogin').onclick=()=>{setMode('login');$('authPanel').classList.remove('hidden');};
+$('showRegister').onclick=()=>{setMode('register');$('authPanel').classList.remove('hidden');};
+$('switchAuth').onclick=()=>setMode(mode==='login'?'register':'login');
+$('authForm').onsubmit=async e=>{e.preventDefault();$('authMessage').textContent='';try{const data=await api(`/api/auth/${mode}`,{method:'POST',body:JSON.stringify({username:$('username').value,email:$('email').value,password:$('password').value})});token=data.token;localStorage.setItem('socialToken',token);await loadMe();$('authPanel').classList.add('hidden');$('composer').classList.remove('hidden');$('profile').classList.remove('hidden');$('accountArea').innerHTML='<span class="muted">You are signed in</span>';await loadPosts();}catch(err){$('authMessage').textContent=err.message;}};
+async function loadMe(){currentUser=await api('/api/me');$('profileName').textContent='@'+currentUser.username;$('avatar').textContent=currentUser.username[0].toUpperCase();$('profileBio').textContent=currentUser.bio||'Add a short bio to tell people about yourself.';$('bioInput').value=currentUser.bio||'';$('followers').textContent=currentUser.followers;$('following').textContent=currentUser.following;}
+$('saveBio').onclick=async()=>{try{currentUser=await api('/api/me',{method:'PATCH',body:JSON.stringify({bio:$('bioInput').value})});$('profileBio').textContent=currentUser.bio||'Add a short bio to tell people about yourself.';showMessage('Bio saved.');}catch(e){showMessage(e.message);}};
+function showMessage(msg){$('postMessage').textContent=msg;}
+$('publish').onclick=async()=>{const content=$('postText').value.trim();if(!content)return showMessage('Write something before publishing.');try{await api('/api/posts',{method:'POST',body:JSON.stringify({content})});$('postText').value='';showMessage('');await loadPosts();}catch(e){showMessage(e.message);}};
+$('logout').onclick=()=>{localStorage.removeItem('socialToken');token='';currentUser=null;location.reload();};
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function timeAgo(date){const mins=Math.floor((Date.now()-new Date(date))/60000);if(mins<1)return'just now';if(mins<60)return mins+'m ago';if(mins<1440)return Math.floor(mins/60)+'h ago';return Math.floor(mins/1440)+'d ago';}
+async function loadPosts(){try{const posts=await api('/api/posts');$('postCount').textContent=posts.length;$('posts').innerHTML=posts.length?posts.map(p=>{const liked=currentUser&&p.likes.some(id=>String(id)===String(currentUser.id));return `<article class="post"><div class="post-top"><div class="avatar">${escapeHtml((p.author?.username||'?')[0].toUpperCase())}</div><div><div class="post-author">@${escapeHtml(p.author?.username||'unknown')}</div><div class="post-date">${timeAgo(p.createdAt)}</div></div></div><div class="post-content">${escapeHtml(p.content)}</div><div class="post-actions"><button class="${liked?'liked':''}" onclick="likePost('${p._id}')">${liked?'♥':'♡'} ${p.likes.length} Likes</button><button onclick="document.getElementById('comment-${p._id}').focus()">▢ ${p.comments.length} Comments</button>${currentUser&&String(p.author?._id)===String(currentUser.id)?`<button onclick="deletePost('${p._id}')">Delete</button>`:''}</div><div class="comments">${p.comments.map(c=>`<div class="comment"><strong>@${escapeHtml(c.author?.username||'user')}</strong>${escapeHtml(c.text)}</div>`).join('')}<form class="comment-form" onsubmit="addComment(event,'${p._id}')"><input id="comment-${p._id}" maxlength="500" placeholder="Write a comment…" required ${!token?'disabled':''}><button class="secondary" ${!token?'disabled':''}>Send</button></form></div></article>`;}).join(''):'<div class="empty">No posts yet. Sign in and be the first to share something.</div>';}catch(e){$('posts').innerHTML='<div class="empty">Could not load posts. Check that the server and MongoDB are running.</div>';}}
+window.likePost=async id=>{if(!token)return alert('Login to like posts.');try{await api(`/api/posts/${id}/like`,{method:'POST'});await loadPosts();}catch(e){alert(e.message);}};
+window.addComment=async(e,id)=>{e.preventDefault();if(!token)return alert('Login to comment.');const input=$(`comment-${id}`);try{await api(`/api/posts/${id}/comments`,{method:'POST',body:JSON.stringify({text:input.value})});await loadPosts();}catch(err){alert(err.message);}};
+window.deletePost=async id=>{if(!confirm('Delete this post?'))return;try{await api(`/api/posts/${id}`,{method:'DELETE'});await loadPosts();}catch(e){alert(e.message);}};
+(async()=>{setMode('login');if(token){try{await loadMe();$('authPanel').classList.add('hidden');$('composer').classList.remove('hidden');$('profile').classList.remove('hidden');$('accountArea').innerHTML='<span class="muted">Signed in as @'+escapeHtml(currentUser.username)+'</span>';}catch{localStorage.removeItem('socialToken');token='';}}await loadPosts();})();

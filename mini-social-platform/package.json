@@ -1,0 +1,9 @@
+{
+  "name": "mini-social-platform",
+  "version": "1.0.0",
+  "description": "Mini social media app using HTML CSS JavaScript Express and MongoDB",
+  "main": "server.js",
+  "scripts": {"start": "node server.js", "dev": "nodemon server.js"},
+  "dependencies": {"bcryptjs": "^2.4.3", "dotenv": "^16.4.5", "express": "^4.21.2", "jsonwebtoken": "^9.0.2", "mongoose": "^8.9.5"},
+  "devDependencies": {"nodemon": "^3.1.9"}
+}
